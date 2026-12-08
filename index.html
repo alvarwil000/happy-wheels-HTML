@@ -10,45 +10,36 @@
   <style>
     html, body { width:100%; height:100%; margin:0; overflow:hidden; background:#000; }
     #og-game-holder { width:100%; height:100%; }
-    #loading-indicator {
-      margin:0; position:fixed; z-index:1000; top:50%; left:50%; transform:translate(-50%,-50%);
-      color:#fff; font:18px Arial,sans-serif; text-align:center; max-width:90vw;
-    }
-    #load-error {
-      display:none; position:fixed; z-index:9999; inset:0; overflow:auto;
-      padding:24px; background:#111; color:#f4f4f4; font:15px/1.5 Arial,sans-serif;
-    }
-    #load-error h1 { color:#ff7777; font-size:22px; }
-    #load-error code, #load-error pre { color:#ffe08a; overflow-wrap:anywhere; white-space:pre-wrap; }
-    #load-error pre { padding:12px; background:#222; border-radius:6px; }
+    #loading-indicator { position:fixed; z-index:1000; top:50%; left:50%; transform:translate(-50%,-50%); color:#fff; font:18px Arial,sans-serif; text-align:center; }
+    #load-error { display:none; position:fixed; z-index:9999; inset:0; overflow:auto; padding:24px; background:#111; color:#f4f4f4; font:15px/1.5 Arial,sans-serif; }
+    #load-error h1 { color:#ff7777; }
+    #load-error pre { color:#ffe08a; overflow-wrap:anywhere; white-space:pre-wrap; padding:12px; background:#222; }
   </style>
 </head>
 <body oncontextmenu="return false">
   <div id="og-game-holder"><p id="loading-indicator">Loading Happy Wheels...</p></div>
   <section id="load-error" role="alert">
-    <h1>Happy Wheels failed during startup</h1>
+    <h1 id="error-title">Happy Wheels failed during startup</h1>
     <p id="error-summary"></p>
-    <p>This usually means the script files downloaded but the game hit a JavaScript error or could not load an image, sound, or level. Open DevTools → Console and Network, reload, and inspect the first red error / failed request.</p>
-    <p><b>Page:</b></p><pre id="page-url"></pre>
-    <p><b>Last script requested:</b></p><pre id="failed-url"></pre>
-    <p><b>Details:</b></p><pre id="error-details"></pre>
+    <p>Check DevTools → Console and Network for the first failed request or JavaScript error.</p>
+    <p><b>Failed URL / details:</b></p><pre id="error-details"></pre>
   </section>
   <script>
     (() => {
-      const CDN = "https://cdn.jsdelivr.net/gh/alvarwil000/happy-wheels-HTML@main/";
+      // Game scripts, game assets, and level data all come from this repository's main branch.
+      const REPO_BASE = "https://cdn.jsdelivr.net/gh/alvarwil000/happy-wheels-HTML@main/";
+      // The game bundle reads this global lexical constant, as in the repository's original index.html.
+      const pathToMyURL = REPO_BASE + "get_level.hw";
       const loading = document.getElementById("loading-indicator");
       const errorPanel = document.getElementById("load-error");
-      let activeScriptUrl = "(not started)";
-      let startupFinished = false;
+      let activeUrl = "(startup)";
 
-      // The original repository's index.html defines this endpoint for the game loader.
-      window.pathToMyURL = "https://www-sites-opensocial.googleusercontent.com/gadgets/proxy/refresh=3600&container=enterprise/https://totaljerkface.com/get_level.hw";
       window.HW_SETTINGS = {
         fps: 30,
         resolution: 1,
         resolutionFullscreen: 2,
         siteURL: "https://totaljerkface.com/",
-        pathPrefix: CDN,
+        pathPrefix: REPO_BASE,
         titleLabel: "HTML5 Edition",
         titleLabelX: 645,
         titleLabelY: 250,
@@ -61,37 +52,35 @@
 
       function showError(title, message, details) {
         if (errorPanel.style.display === "block") return;
-        document.querySelector("#load-error h1").textContent = title;
+        document.getElementById("error-title").textContent = title;
         document.getElementById("error-summary").textContent = message;
-        document.getElementById("page-url").textContent = window.location.href;
-        document.getElementById("failed-url").textContent = activeScriptUrl;
-        document.getElementById("error-details").textContent = details || "No extra details supplied by browser.";
+        document.getElementById("error-details").textContent = details || activeUrl;
         errorPanel.style.display = "block";
         if (loading) loading.remove();
-        console.error("Happy Wheels startup diagnostics", { title, message, details, page: window.location.href, lastScript: activeScriptUrl });
+        console.error("Happy Wheels startup error", { title, message, details, activeUrl });
       }
 
-      // Capture errors thrown later by the game bundle, not just failed script downloads.
       window.addEventListener("error", event => {
         if (event.target && (event.target.src || event.target.href)) {
           const url = event.target.src || event.target.href;
-          showError("A game asset failed to load", "The game requested a file that the browser could not load.", "Failed resource: " + url + (event.message ? "\n" + event.message : ""));
-          return;
+          showError("A game file failed to load", "The browser could not load a script, image, audio, or other resource.", url);
+        } else {
+          showError("JavaScript error in game", event.message || "Unknown runtime error", (event.filename || "") + (event.lineno ? ":" + event.lineno : "") + (event.error && event.error.stack ? "\n" + event.error.stack : ""));
         }
-        showError("JavaScript error during game startup", event.message || "Unknown runtime error", (event.filename || "") + (event.lineno ? ":" + event.lineno : "") + (event.error && event.error.stack ? "\n\n" + event.error.stack : ""));
       }, true);
       window.addEventListener("unhandledrejection", event => {
         const reason = event.reason;
-        showError("Game startup promise failed", reason && reason.message ? reason.message : String(reason), reason && reason.stack ? reason.stack : "Unhandled promise rejection");
+        showError("Game request failed", reason && reason.message ? reason.message : String(reason), reason && reason.stack ? reason.stack : activeUrl);
       });
 
       function loadScript(path) {
+        const url = REPO_BASE + path;
+        activeUrl = url;
         return new Promise((resolve, reject) => {
           const script = document.createElement("script");
-          script.src = CDN + path;
-          activeScriptUrl = script.src;
-          script.onload = () => resolve(script.src);
-          script.onerror = () => reject(new Error("Could not download script: " + script.src));
+          script.src = url;
+          script.onload = () => resolve();
+          script.onerror = () => reject(new Error("Could not load " + url));
           document.head.appendChild(script);
         });
       }
@@ -100,21 +89,22 @@
         try {
           await loadScript("js/dependencies.cee8cde6a4f5c6c550b4697c48ca45de.js");
           await loadScript("js/index.aef1185ca2166a2790af1034e27f4c80.js");
-          startupFinished = true;
-          if (loading) loading.textContent = "Game scripts loaded; waiting for game startup...";
-          // Do not silently leave a black screen if bundle execution did not create the game canvas.
-          setTimeout(() => {
-            if (startupFinished && errorPanel.style.display !== "block") {
-              const hasCanvas = document.querySelector("#og-game-holder canvas, canvas");
-              if (hasCanvas) {
-                if (loading) loading.remove();
-              } else {
-                showError("Game scripts loaded, but no game canvas appeared", "The bundles downloaded, but the game did not finish initializing.", "Check the first Console error and Network requests for failed assets or level data. Last script: " + activeScriptUrl);
-              }
+          activeUrl = "runtime asset loading (base: " + REPO_BASE + ")";
+          // Keep the indicator until the game has actually initialized its canvas.
+          const startedAt = Date.now();
+          const waitForCanvas = () => {
+            if (errorPanel.style.display === "block") return;
+            if (document.querySelector("#og-game-holder canvas, canvas")) {
+              if (loading) loading.remove();
+            } else if (Date.now() - startedAt > 20000) {
+              showError("Game scripts loaded, but game did not initialize", "No game canvas appeared after 20 seconds. One of the game assets or level requests may have failed.", "Asset base: " + REPO_BASE + "\nLevel data: " + pathToMyURL + "\nInspect DevTools → Network for failed assets.");
+            } else {
+              setTimeout(waitForCanvas, 250);
             }
-          }, 12000);
+          };
+          waitForCanvas();
         } catch (error) {
-          showError("A game script failed to load", error.message, "The browser does not expose an HTTP status code through the script error event. Check this URL in DevTools → Network.");
+          showError("A game script failed to load", error.message, activeUrl);
         }
       })();
     })();
