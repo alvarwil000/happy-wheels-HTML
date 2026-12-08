@@ -1,82 +1,80 @@
-<html>
+<!doctype html>
+<html lang="en">
 <head>
-<title>Happy Wheels HTML5 - Levan Kipshidze</title>
-    <meta http-equiv="content-type" content="text/html; charset=UTF8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, minimal-ui">
-
-    <style>
-        body {
-            overflow: hidden;
-            background-color: black;
-        }
-        /* width */
-        ::-webkit-scrollbar {
-            width: 10px;
-        }
-
-        /* Track */
-        ::-webkit-scrollbar-track {
-            background: ¦666666; 
-        }
-        
-        /* Handle */
-        ::-webkit-scrollbar-thumb {
-            background: ¦CCCCCC; 
-        }
-
-        /* Handle on hover */
-        ::-webkit-scrollbar-thumb:hover {
-            background: ¦CCCCCC; 
-        }
-
-        /* stupid firefox */
-        html {scrollbar-color: ¦CCCCCC ¦666666; scrollbar-width: thin; background-color: black;}
-    </style>
-
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, minimal-ui">
+  <title>Happy Wheels</title>
+  <style>
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #000;
+    }
+    #og-game-holder {
+      width: 100%;
+      height: 100%;
+    }
+    #loading-indicator {
+      margin: 0;
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      color: #fff;
+      font: 18px Arial, sans-serif;
+      text-align: center;
+    }
+  </style>
 </head>
-<body oncontextmenu="return false;">
-    <script>
-        function report_loading_issue() {
-            var el = document.createElement("img");
-            el.src = "/DEBUG2/wrong-ref.png?wl=" + window.location + "&wpl=" + window.parent.location + "&wlh=" + window.location.host + "&wplh=" + window.parent.location.host;
-            el.style.position = "absolute";
-            el.style.left = "-9999px";
-            el.style.top = "-9999px";
-            document.body.appendChild(el);
-        }
-		const pathToMyURL = 'https://www-sites-opensocial.googleusercontent.com/gadgets/proxy/refresh=3600&container=enterprise/https://totaljerkface.com/get_level.hw';
-		
+<body oncontextmenu="return false">
+  <div id="og-game-holder">
+    <p id="loading-indicator">Loading Happy Wheels...</p>
+  </div>
 
-        (function() {
-            window["HW_SETTINGS"] = {};
-            if(!(window.location != window.parent.location && window.location.host === "totaljerkface.com" && window.parent.location.host === "totaljerkface.com")) {
-            }
+  <script>
+    window.HW_SETTINGS = {
+      fps: 30,
+      resolution: 1,
+      resolutionFullscreen: 2,
+      siteURL: "https://totaljerkface.com/",
+      pathPrefix: "https://raw.githubusercontent.com/alvarwil000/happy-wheels-HTML/refs/heads/main/",
+      titleLabel: "HTML5 Edition",
+      titleLabelX: 645,
+      titleLabelY: 250,
+      titleLabelRotation: 0,
+      titleLabelSize: 20,
+      titleLabelColor: 0xfdfd65,
+      resolutionZoomIncreaseRatio: 0.5,
+      tesselation: "tess2"
+    };
 
+    function loadScript(src) {
+      return new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = src;
+        script.onload = resolve;
+        script.onerror = () => reject(new Error("Failed to load " + src));
+        document.head.appendChild(script);
+      });
+    }
 
-            var d_el = document.createElement("script");
-			
-            d_el.src = "js/dependencies.ac8072eb8a22557c1b4828699b35bec7.js";
-            d_el.onload = function() {
-                var i_el = document.createElement("script");
-                i_el.src = "js/index.js";
-                // i_el.integrity = "sha384-GKAptyGydgK2fCaxFPGnAip+60TiYdFsB22A5ax8TB2dqT8ockqX1XI1rsr6fJIH";
-                i_el.onload = function() {
-                    document.getElementById("loading-indicator").remove();
-                }
-
-                document.body.appendChild(i_el);
-            }
-            document.body.appendChild(d_el);
-        })();
-    </script>
-
-    <div id="og-game-holder">
-        <p style="color:white" id="loading-indicator">Loading...</p>
-    </div>
-	
-		
+    (async () => {
+      try {
+        await loadScript("https://raw.githubusercontent.com/alvarwil000/happy-wheels-HTML/refs/heads/main/js/dependencies.cee8cde6a4f5c6c550b4697c48ca45de.js");
+        await loadScript("https://raw.githubusercontent.com/alvarwil000/happy-wheels-HTML/refs/heads/main/js/index.aef1185ca2166a2790af1034e27f4c80.js");
+        const loading = document.getElementById("loading-indicator");
+        if (loading) loading.remove();
+      } catch (error) {
+        const loading = document.getElementById("loading-indicator");
+        if (loading) loading.textContent = error.message;
+        console.error(error);
+      }
+    })();
+  </script>
 </body>
 </html>
