@@ -1,41 +1,151 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-  <title>Happy Wheels</title>
-  <style>
-    html, body { width:100%; height:100%; margin:0; overflow:hidden; background:#000; }
-    #og-game-holder { position:absolute; inset:0; width:100%; height:100%; }
-    #loading { position:absolute; z-index:1000; left:50%; top:50%; transform:translate(-50%,-50%); color:#fff; font:18px sans-serif; text-align:center; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Happy Wheels — Offline Test Level</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #101923; color: #fff; font: 14px system-ui, sans-serif; }
+  #game { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; top: 12px; left: 14px; padding: 10px 12px; background: #101923cc; border: 1px solid #ffffff30; border-radius: 8px; line-height: 1.5; pointer-events: none; }
+  #message { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; text-align: center; }
+  #message span { display: none; padding: 18px 24px; border-radius: 12px; background: #101923e8; font-size: clamp(22px, 5vw, 42px); font-weight: 800; }
+  @media (max-width: 600px) { #hud { font-size: 12px; } }
+</style>
 </head>
 <body>
-  <div id="og-game-holder"><div id="loading">Loading Happy Wheels...</div></div>
-  <script>
-    window.HW_SETTINGS = {};
+<canvas id="game" aria-label="Offline side-scrolling test level"></canvas>
+<div id="hud"><b>Offline test level</b><br>← / → or A / D: ride &nbsp; Space / ↑: jump &nbsp; R: restart</div>
+<div id="message"><span id="finish">TEST LEVEL COMPLETE!<br><small>Press R to ride again</small></span></div>
+<script>
+(() => {
+  'use strict';
+  // Everything needed for this prototype is inline. No network requests or external files.
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const finishLabel = document.getElementById('finish');
+  const W = 960, H = 540;
+  const level = {
+    // Each platform is {start, end, top}; the gaps are intentional jump tests.
+    platforms: [
+      { start: 0, end: 690, top: 455 },
+      { start: 820, end: 1190, top: 455 },
+      { start: 1250, end: 1570, top: 405 },
+      { start: 1650, end: 2460, top: 455 }
+    ],
+    blocks: [
+      { x: 410, y: 415, w: 42, h: 40 },
+      { x: 970, y: 415, w: 48, h: 40 },
+      { x: 1830, y: 415, w: 52, h: 40 }
+    ],
+    goalX: 2290
+  };
+  const keys = Object.create(null);
+  let player, cameraX = 0, won = false, last = 0;
 
-    function loadScript(src) {
-      return new Promise(function(resolve, reject) {
-        var script = document.createElement("script");
-        script.src = src;
-        script.onload = resolve;
-        script.onerror = function() { reject(new Error("Could not load " + src)); };
-        document.body.appendChild(script);
-      });
-    }
+  function reset() {
+    player = { x: 100, y: 430, vx: 0, vy: 0, grounded: false, angle: 0 };
+    cameraX = 0; won = false; finishLabel.style.display = 'none';
+  }
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(innerWidth * dpr);
+    canvas.height = Math.round(innerHeight * dpr);
+    ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+  }
+  addEventListener('resize', resize); resize(); reset();
+  addEventListener('keydown', e => {
+    const k = e.key.toLowerCase(); keys[k] = true;
+    if (['arrowleft','arrowright','arrowup',' '].includes(k)) e.preventDefault();
+    if (k === 'r') reset();
+  });
+  addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 
-    (async function () {
-      var loading = document.getElementById("loading");
-      try {
-        await loadScript("js/dependencies.ac8072eb8a22557c1b4828699b35bec7.js");
-        await loadScript("js/index.js");
-        loading.remove();
-      } catch (error) {
-        loading.textContent = error.message;
-        console.error(error);
+  function update(dt) {
+    if (won) return;
+    const p = player;
+    const left = keys.arrowleft || keys.a, right = keys.arrowright || keys.d;
+    const jump = keys[' '] || keys.arrowup || keys.w;
+    if (left) p.vx -= 0.42 * dt;
+    if (right) p.vx += 0.42 * dt;
+    p.vx *= Math.pow(0.985, dt);
+    p.vx = Math.max(-6, Math.min(7, p.vx));
+    if (jump && p.grounded) { p.vy = -11.2; p.grounded = false; }
+    const oldFoot = p.y + 22;
+    p.x += p.vx * dt;
+    p.vy += 0.52 * dt;
+    p.y += p.vy * dt;
+    p.grounded = false;
+    if (p.vy >= 0) {
+      for (const s of level.platforms) {
+        if (p.x + 14 > s.start && p.x - 14 < s.end && oldFoot <= s.top && p.y + 22 >= s.top) {
+          p.y = s.top - 22; p.vy = 0; p.grounded = true; break;
+        }
       }
-    })();
-  </script>
+    }
+    // Simple block collision: bounce back when the rider hits a test obstacle.
+    for (const b of level.blocks) {
+      if (p.x + 14 > b.x && p.x - 14 < b.x + b.w && p.y + 20 > b.y && p.y - 20 < b.y + b.h && p.vy >= 0) {
+        p.y = b.y - 22; p.vy = 0; p.grounded = true;
+      }
+    }
+    p.angle += p.vx * 0.025 * dt;
+    if (p.y > H + 180) reset();
+    if (p.x >= level.goalX) { won = true; finishLabel.style.display = 'block'; }
+    cameraX = Math.max(0, Math.min(level.goalX - 600, p.x - 260));
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, '#78c9ee'); sky.addColorStop(1, '#d8f1ff');
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+    // Distant hills
+    ctx.fillStyle = '#8bc99a';
+    for (let i = -1; i < 7; i++) {
+      const x = i * 230 - (cameraX * 0.22 % 230);
+      ctx.beginPath(); ctx.ellipse(x + 110, 390, 180, 95, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.save(); ctx.translate(-cameraX, 0);
+    // Platforms and their edges
+    for (const s of level.platforms) {
+      ctx.fillStyle = '#765238'; ctx.fillRect(s.start, s.top, s.end - s.start, H - s.top + 40);
+      ctx.fillStyle = '#54a84a'; ctx.fillRect(s.start, s.top, s.end - s.start, 12);
+      ctx.fillStyle = '#347a37'; ctx.fillRect(s.start, s.top + 12, s.end - s.start, 5);
+    }
+    // Test blocks
+    for (const b of level.blocks) {
+      ctx.fillStyle = '#d87934'; ctx.fillRect(b.x, b.y, b.w, b.h);
+      ctx.strokeStyle = '#763a20'; ctx.lineWidth = 3; ctx.strokeRect(b.x, b.y, b.w, b.h);
+    }
+    // Finish marker
+    ctx.fillStyle = '#fff'; ctx.fillRect(level.goalX, 300, 6, 155);
+    ctx.fillStyle = '#f2d13d'; ctx.beginPath(); ctx.moveTo(level.goalX + 6, 302); ctx.lineTo(level.goalX + 78, 325); ctx.lineTo(level.goalX + 6, 348); ctx.fill();
+    // Simple vector bike and rider
+    const p = player;
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.angle * 0.12);
+    ctx.lineWidth = 4; ctx.strokeStyle = '#202b36';
+    for (const wx of [-20, 20]) { ctx.beginPath(); ctx.arc(wx, 11, 12, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.beginPath(); ctx.moveTo(-20,11); ctx.lineTo(-7,-1); ctx.lineTo(20,11); ctx.lineTo(4,11); ctx.lineTo(-20,11); ctx.moveTo(-7,-1); ctx.lineTo(0,-14); ctx.lineTo(7,-14); ctx.stroke();
+    ctx.strokeStyle = '#24445a'; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.moveTo(-5,-4); ctx.lineTo(1,-22); ctx.lineTo(13,-28); ctx.moveTo(1,-22); ctx.lineTo(-10,-13); ctx.stroke();
+    ctx.fillStyle = '#f1bf91'; ctx.beginPath(); ctx.arc(14,-34,8,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#e14d3d'; ctx.fillRect(6,-43,16,5);
+    ctx.restore();
+    ctx.restore();
+    // Lightweight progress bar
+    ctx.fillStyle = '#10212c88'; ctx.fillRect(W - 214, 18, 194, 12);
+    ctx.fillStyle = '#f5cf3b'; ctx.fillRect(W - 214, 18, 194 * Math.max(0, Math.min(1, player.x / level.goalX)), 12);
+    ctx.strokeStyle = '#fff9'; ctx.strokeRect(W - 214, 18, 194, 12);
+  }
+
+  function frame(time) {
+    const dt = Math.min(2, (time - last) / 16.67 || 1); last = time;
+    update(dt); draw(); requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
 </body>
 </html>
