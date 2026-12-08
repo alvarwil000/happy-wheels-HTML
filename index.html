@@ -14,14 +14,32 @@
       margin:0; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%);
       color:#fff; font:18px Arial,sans-serif; text-align:center; max-width:90vw;
     }
+    #load-error {
+      display:none; position:fixed; z-index:9999; inset:0; overflow:auto;
+      padding:24px; background:#111; color:#f4f4f4; font:15px/1.5 Arial,sans-serif;
+    }
+    #load-error h1 { color:#ff7777; font-size:22px; }
+    #load-error code, #load-error pre { color:#ffe08a; overflow-wrap:anywhere; white-space:pre-wrap; }
+    #load-error pre { padding:12px; background:#222; border-radius:6px; }
   </style>
 </head>
 <body oncontextmenu="return false">
   <div id="og-game-holder"><p id="loading-indicator">Loading Happy Wheels...</p></div>
+  <section id="load-error" role="alert">
+    <h1>Happy Wheels could not start</h1>
+    <p id="error-summary"></p>
+    <p>The browser's script error event does not reveal the HTTP status code. Open DevTools → Network, reload, and inspect this request to see whether it returned 404, was blocked, or failed to connect.</p>
+    <p><b>Page opened:</b></p><pre id="page-url"></pre>
+    <p><b>Failed script URL:</b></p><pre id="failed-url"></pre>
+    <p><b>Check:</b> use the <code>online-loader</code> branch (not <code>main</code>), disable extensions that block CDNs, and try the failed URL directly in a new tab.</p>
+  </section>
   <script>
     (() => {
       const CDN = "https://cdn.jsdelivr.net/gh/alvarwil000/happy-wheels-HTML@main/";
       const loading = document.getElementById("loading-indicator");
+      const errorPanel = document.getElementById("load-error");
+      let activeScriptUrl = "(not started)";
+
       window.HW_SETTINGS = {
         fps: 30,
         resolution: 1,
@@ -42,9 +60,24 @@
         return new Promise((resolve, reject) => {
           const script = document.createElement("script");
           script.src = CDN + path;
-          script.onload = resolve;
-          script.onerror = () => reject(new Error("Could not load " + script.src));
+          activeScriptUrl = script.src;
+          script.onload = () => resolve(script.src);
+          script.onerror = () => reject(new Error("The browser could not download or execute the requested script."));
           document.head.appendChild(script);
+        });
+      }
+
+      function showError(error) {
+        document.getElementById("error-summary").textContent = error.message;
+        document.getElementById("page-url").textContent = window.location.href;
+        document.getElementById("failed-url").textContent = activeScriptUrl;
+        errorPanel.style.display = "block";
+        if (loading) loading.remove();
+        console.error("Happy Wheels loader failure", {
+          message: error.message,
+          failedScript: activeScriptUrl,
+          page: window.location.href,
+          branchExpected: "online-loader"
         });
       }
 
@@ -54,8 +87,7 @@
           await loadScript("js/index.aef1185ca2166a2790af1034e27f4c80.js");
           if (loading) loading.remove();
         } catch (error) {
-          if (loading) loading.textContent = error.message + " (check connection or CDN availability)";
-          console.error(error);
+          showError(error);
         }
       })();
     })();
