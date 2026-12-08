@@ -8,72 +8,56 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, minimal-ui">
   <title>Happy Wheels</title>
   <style>
-    html, body {
-      width: 100%;
-      height: 100%;
-      margin: 0;
-      overflow: hidden;
-      background: #000;
-    }
-    #og-game-holder {
-      width: 100%;
-      height: 100%;
-    }
+    html, body { width:100%; height:100%; margin:0; overflow:hidden; background:#000; }
+    #og-game-holder { width:100%; height:100%; }
     #loading-indicator {
-      margin: 0;
-      position: fixed;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      color: #fff;
-      font: 18px Arial, sans-serif;
-      text-align: center;
+      margin:0; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%);
+      color:#fff; font:18px Arial,sans-serif; text-align:center; max-width:90vw;
     }
   </style>
 </head>
 <body oncontextmenu="return false">
-  <div id="og-game-holder">
-    <p id="loading-indicator">Loading Happy Wheels...</p>
-  </div>
-
+  <div id="og-game-holder"><p id="loading-indicator">Loading Happy Wheels...</p></div>
   <script>
-    window.HW_SETTINGS = {
-      fps: 30,
-      resolution: 1,
-      resolutionFullscreen: 2,
-      siteURL: "https://totaljerkface.com/",
-      pathPrefix: "https://raw.githubusercontent.com/alvarwil000/happy-wheels-HTML/refs/heads/main/",
-      titleLabel: "HTML5 Edition",
-      titleLabelX: 645,
-      titleLabelY: 250,
-      titleLabelRotation: 0,
-      titleLabelSize: 20,
-      titleLabelColor: 0xfdfd65,
-      resolutionZoomIncreaseRatio: 0.5,
-      tesselation: "tess2"
-    };
+    (() => {
+      const CDN = "https://cdn.jsdelivr.net/gh/alvarwil000/happy-wheels-HTML@main/";
+      const loading = document.getElementById("loading-indicator");
+      window.HW_SETTINGS = {
+        fps: 30,
+        resolution: 1,
+        resolutionFullscreen: 2,
+        siteURL: "https://totaljerkface.com/",
+        pathPrefix: CDN,
+        titleLabel: "HTML5 Edition",
+        titleLabelX: 645,
+        titleLabelY: 250,
+        titleLabelRotation: 0,
+        titleLabelSize: 20,
+        titleLabelColor: 0xfdfd65,
+        resolutionZoomIncreaseRatio: 0.5,
+        tesselation: "tess2"
+      };
 
-    function loadScript(src) {
-      return new Promise((resolve, reject) => {
-        const script = document.createElement("script");
-        script.src = src;
-        script.onload = resolve;
-        script.onerror = () => reject(new Error("Failed to load " + src));
-        document.head.appendChild(script);
-      });
-    }
-
-    (async () => {
-      try {
-        await loadScript("https://raw.githubusercontent.com/alvarwil000/happy-wheels-HTML/refs/heads/main/js/dependencies.cee8cde6a4f5c6c550b4697c48ca45de.js");
-        await loadScript("https://raw.githubusercontent.com/alvarwil000/happy-wheels-HTML/refs/heads/main/js/index.aef1185ca2166a2790af1034e27f4c80.js");
-        const loading = document.getElementById("loading-indicator");
-        if (loading) loading.remove();
-      } catch (error) {
-        const loading = document.getElementById("loading-indicator");
-        if (loading) loading.textContent = error.message;
-        console.error(error);
+      function loadScript(path) {
+        return new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src = CDN + path;
+          script.onload = resolve;
+          script.onerror = () => reject(new Error("Could not load " + script.src));
+          document.head.appendChild(script);
+        });
       }
+
+      (async () => {
+        try {
+          await loadScript("js/dependencies.cee8cde6a4f5c6c550b4697c48ca45de.js");
+          await loadScript("js/index.aef1185ca2166a2790af1034e27f4c80.js");
+          if (loading) loading.remove();
+        } catch (error) {
+          if (loading) loading.textContent = error.message + " (check connection or CDN availability)";
+          console.error(error);
+        }
+      })();
     })();
   </script>
 </body>
