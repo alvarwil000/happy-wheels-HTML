@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Irresponsible Dad — Hitbox Test</title>
+<style>
+:root{color-scheme:dark;font:14px system-ui,sans-serif}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101821}canvas{display:block;width:100vw;height:100vh}.hud{position:fixed;left:12px;top:10px;padding:10px 12px;color:#e8f3fb;background:#101821d9;border:1px solid #536575;border-radius:6px;line-height:1.55;pointer-events:none}.hud strong{color:#fff}.legend{color:#9bc9ff}.status{color:#d8e6ec}
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Hitbox-only bike physics test level"></canvas>
+<div class="hud"><strong>Irresponsible Dad — hitbox test</strong><br>
+<span class="legend">Blue: RoadBike</span> · <span style="color:#70ed9c">Green: dad</span> · <span style="color:#ffc15c">Orange: kid</span><br>
+D / → pedal forward · A / ← reverse · W / ↑ lean forward · S / ↓ lean back<br>
+Space brake · Ctrl eject kid · Shift / Z eject dad · R restart<br>
+<span id="status" class="status">RoadBike motor: 0.0 / 40 rad/s</span></div>
+<script>
+/*
+ * Standalone hitbox-focused JavaScript adaptation of the OpenWheels Irresponsible Dad / RoadBike.
+ * Character and RoadBike geometry and motor constants are based on OpenWheels' MIT-licensed source:
+ * https://github.com/officialmelon/OpenWheels
+ * This is a lightweight Canvas test simulation, not a bundled copy of Box2D/Cocos2d or the full game.
+ * No Happy Wheels art, audio, fonts, or external files are included.
+ * OpenWheels MIT License: Copyright (c) 2026 officialmelon. Permission is granted, free of charge,
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies, subject to
+ * including this notice. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+ */
+'use strict';
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d'),statusEl=document.getElementById('status');
+let W=innerWidth,H=innerHeight,DPR=1;
+const SCALE=112,TAU=Math.PI*2, keys=Object.create(null);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*DPR;canvas.height=H*DPR;canvas.style.width=W+'px';canvas.style.height=H+'px';ctx.setTransform(DPR,0,0,DPR,0,0)}
+addEventListener('resize',resize);
+addEventListener('keydown',e=>{keys[e.code]=true;if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space'].includes(e.code))e.preventDefault();if(e.repeat)return;if(e.code==='KeyR')reset();if(e.code==='ControlLeft'||e.code==='ControlRight')eject('kid');if(e.code==='ShiftLeft'||e.code==='ShiftRight'||e.code==='KeyZ')eject('dad')});
+addEventListener('keyup',e=>keys[e.code]=false);
+
+// Values below are the browser-world geometry recorded in OpenWheels FlashBodyShapes.cpp.
+// Rectangle dimensions are Box2D half-extents (metres); head fixtures are circles.
+const DAD=[
+ ['head',.3272,.268,-.713,0,0,.1318],['chest',.0152,-.0088,-.577,.15576,.2756,0],
+ ['pelvis',-.2104,-.3368,-.577,.14376,.1278,0],['upper arm 1',.1272,-.0152,.262,.07988,.21968,0],
+ ['upper arm 2',.136,-.0136,.262,.07996,.21988,0],['lower arm 1',.356,-.2928,.993,.07988,.2436,0],
+ ['lower arm 2',.3544,-.288,.902,.0798,.24332,0],['upper leg 1',.0128,-.4456,1.073,.10984,.33948,0],
+ ['upper leg 2',-.024,-.5112,.783,.1098,.3394,0],['lower leg 1',.1848,-.8384,-.192,.07992,.31964,0],
+ ['lower leg 2',-.0016,-.8928,-.608,.07988,.31948,0]
+];
+const KID=[
+ ['head',-.7592,-.0288,.202,0,0,.11032],['chest',-.7504,-.2912,.223,.08632,.14828,0],
+ ['pelvis',-.7064,-.488,.258,.09392,.07196,0],['upper arm 1',-.696,-.264,1.047,.0474,.1456,0],
+ ['upper arm 2',-.692,-.2208,1.535,.0474,.14556,0],['lower arm 1',-.5272,-.2872,1.942,.03396,.11748,0],
+ ['lower arm 2',-.5248,-.1568,2.402,.03396,.1174,0],['upper leg 1',-.5876,-.4876,1.672,.05996,.17192,0],
+ ['upper leg 2',-.5928,-.4784,1.82,.05992,.17172,0],['lower leg 1',-.4256,-.6184,.157,.05236,.1718,0],
+ ['lower leg 2',-.4048,-.5752,.38,.05236,.1718,0]
+];
+const BIKE={front:[.6812,-1.1104],back:[-.5188,-1.1104],gear:[-.0384,-1.1104],radius:.4,
+ frame:[[-.57,-1.1376],[-.014,-1.2256],[.57,-.5376],[-.218,-.5376]],
+ seat:[[-.11,-.8176],[-.07,-.3776],[-.35,-.3776]],
+ fork:[[.698,-1.1536],[.542,-.3776],[.386,-.4896]],
+ childSeat:[[-.978,-.0868],[-.762,-.7128],[-.6096,-.6508],[-.9572,.0992],[-.808,-.5888],[-.762,-.7128],[-.394,-.6328],[-.484,-.3928],[-.524,-.8488],[-.446,-.8568],[-.394,-.6328],[-.484,-.3928]],
+ handleAnchor:[.4992,-.3824],gear1:[.1416,-1.1104],gear2:[-.2184,-1.1104],seatAnchor:[-.5184,-1.1104],maxSpeed:40,accelStep:1,maxTorque:20,frameBreak:200,wheelBreak:200,seatBreak:400};
+
+// World-y-up terrain, designed as a short offline test course with a ramp, dip and finish line.
+const TERRAIN=[[-200,0],[360,0],[440,.38],[560,.38],[655,-.12],[820,-.12],[910,.46],[1070,.46],[1185,-.35],[1350,-.35],[1450,0],[2200,0]];
+function groundAt(x){for(let i=0;i<TERRAIN.length-1;i++){const a=TERRAIN[i],b=TERRAIN[i+1];if(x>=a[0]&&x<=b[0]){const t=(x-a[0])/(b[0]-a[0]);return a[1]+(b[1]-a[1])*t}}return null}
+function transform(local,body){const c=Math.cos(body.a),s=Math.sin(body.a);return{x:body.x+local[0]*c-local[1]*s,y:body.y+local[0]*s+local[1]*c}}
+function project(p){return{x:W*.34+(p.x-camera)*SCALE,y:H*.66-p.y*SCALE}}
+function bikePoint(local){return transform(local,bike)}
+function reset(){bike={x:100,y:1.5104,a:0,vx:0,vy:0,omega:0,motor:0,wheelA:0,contact:false,seatDetached:false};
+ dad={ejected:false,x:bike.x,y:bike.y,a:0,vx:0,vy:0,omega:0};kid={ejected:false,x:bike.x,y:bike.y,a:0,vx:0,vy:0,omega:0};camera=0;finished=false;won=false}
+let finished=false,won=false,camera=0;
+function eject(which){const rider=which==='dad'?dad:kid;if(!rider||rider.ejected)return;rider.ejected=true;rider.x=bike.x;rider.y=bike.y;rider.a=bike.a;rider.vx=bike.vx+(which==='kid'?1.5:0);rider.vy=bike.vy+1.4;rider.omega=bike.omega+(which==='kid'?.8:-.6)}
+function step(dt){if(finished)return;
+ const forward=(keys.ArrowRight||keys.KeyD)?1:0,back=(keys.ArrowLeft||keys.KeyA)?1:0;
+ const dir=forward-back;
+ // RoadBike uses both wheel motors, max speed 40 rad/s, one unit motor-speed step per game frame.
+ const motorStep=BIKE.accelStep*30*dt;
+ if(dir){const wanted=-dir*BIKE.maxSpeed;bike.motor+=clamp(wanted-bike.motor,-motorStep,motorStep)}else bike.motor*=Math.max(0,1-4*dt);
+ const braking=keys.Space;
+ if(braking){bike.motor*=Math.max(0,1-12*dt);bike.vx*=Math.max(0,1-5*dt)}
+ const wheelSpeed=-bike.motor; // Box2D forward-button convention (negative joint speed => forward).
+ const wheelTarget=wheelSpeed*BIKE.radius;
+ const hasContact=[BIKE.back,BIKE.front].some(p=>{const q=bikePoint(p),g=groundAt(q.x);return g!==null&&q.y-BIKE.radius<=g+.025});
+ bike.contact=hasContact;
+ if(hasContact&&!braking){const traction=dir?9.5:2.0;bike.vx+=(wheelTarget-bike.vx)*Math.min(1,traction*dt)}else if(!hasContact)bike.vx*=Math.pow(.998,dt*60);
+ bike.vx=clamp(bike.vx,-18,18);
+ const lean=(keys.ArrowDown||keys.KeyS?1:0)-(keys.ArrowUp||keys.KeyW?1:0);
+ // Lean actions add an off-centre impulse to the bike frame; gravity and impacts then rotate it freely.
+ bike.omega+=lean*2.7*dt;
+ if(!lean)bike.omega*=Math.pow(.92,dt*60);
+ bike.omega=clamp(bike.omega,-5,5);
+ bike.vy-=9.8*dt;
+ bike.x+=bike.vx*dt;bike.y+=bike.vy*dt;bike.a+=bike.omega*dt;
+ bike.wheelA+=wheelSpeed*dt;
+ // Wheel circles are the primary ground contacts. Correct body position and resolve impact bounce.
+ for(let i=0;i<3;i++){
+   let maxPen=0;
+   for(const local of [BIKE.back,BIKE.front]){const q=bikePoint(local),g=groundAt(q.x);if(g!==null)maxPen=Math.max(maxPen,g+BIKE.radius-q.y)}
+   if(maxPen>0){bike.y+=maxPen;if(bike.vy<0){const impact=-bike.vy;bike.vy=impact>4?impact*.08:0;bike.omega*=.88}}
+ }
+ // Terrain contact can flip the bike; high impact or an inverted frame ends the test run.
+ const frameProbe=bikePoint([0,-.54]),probeFloor=groundAt(frameProbe.x);
+ if(probeFloor!==null&&frameProbe.y<probeFloor-.28&&Math.abs(bike.vy)>3.2){finished=true;won=false}
+ if(Math.abs(bike.a)>2.35&&bike.contact){finished=true;won=false}
+ for(const rider of [dad,kid])if(rider.ejected){rider.vy-=9.8*dt;rider.x+=rider.vx*dt;rider.y+=rider.vy*dt;rider.a+=rider.omega*dt;const g=groundAt(rider.x);if(g!==null&&rider.y<g+.15){rider.y=g+.15;rider.vy=Math.max(0,rider.vy)*.18;rider.vx*=.96;rider.omega*=.9}}
+ camera+=(bike.x-camera-1.6)*Math.min(1,dt*3.3);camera=Math.max(-1,camera);
+ if(bike.x>17.8){finished=true;won=true}
+ statusEl.textContent=`RoadBike motor: ${bike.motor.toFixed(1)} / 40 rad/s · wheel contact: ${bike.contact?'yes':'no'} · speed: ${bike.vx.toFixed(1)} m/s`;
+}
+function drawPolygon(vertices,body,color,fill=false){ctx.beginPath();vertices.forEach((v,i)=>{const p=project(transform(v,body));if(i===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y)});ctx.closePath();ctx.lineWidth=2;ctx.strokeStyle=color;if(fill){ctx.fillStyle=color.replace('1.0','0.12');ctx.fill()}ctx.stroke()}
+function drawCircle(local,r,body,color){const p=project(transform(local,body));ctx.beginPath();ctx.arc(p.x,p.y,r*SCALE,0,TAU);ctx.lineWidth=2;ctx.strokeStyle=color;ctx.stroke();ctx.beginPath();ctx.arc(p.x,p.y,3,0,TAU);ctx.fillStyle=color;ctx.fill()}
+function drawPart(part,body,color){const [name,x,y,a,hx,hy,r]=part;const at=body.ejected?{x:body.x,y:body.y,a:body.a}:bike;const center=body.ejected?transform([x,y],at):bikePoint([x,y]);const angle=(body.ejected?body.a:bike.a)+a;const p=project(center);ctx.save();ctx.translate(p.x,p.y);ctx.rotate(-angle);ctx.lineWidth=1.5;ctx.strokeStyle=color;ctx.fillStyle=color+'22';if(r){ctx.beginPath();ctx.arc(0,0,r*SCALE,0,TAU);ctx.fill();ctx.stroke()}else{ctx.beginPath();ctx.rect(-hx*SCALE,-hy*SCALE,2*hx*SCALE,2*hy*SCALE);ctx.fill();ctx.stroke()}ctx.restore()}
+function drawRider(parts,body,color){for(const p of parts)drawPart(p,body,color)}
+function draw(){ctx.fillStyle='#b8dce8';ctx.fillRect(0,0,W,H);
+ // Grid communicates the actual metre scale without relying on art assets.
+ ctx.save();ctx.strokeStyle='rgba(25,75,105,.12)';ctx.lineWidth=1;for(let x=(-camera*SCALE)%SCALE;x<W;x+=SCALE){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}for(let y=H*.66%SCALE;y<H;y+=SCALE){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}ctx.restore();
+ ctx.save();ctx.beginPath();TERRAIN.forEach(([x,y],i)=>{const p=project({x,y});if(i===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y)});const last=TERRAIN[TERRAIN.length-1],first=TERRAIN[0];ctx.lineTo(project({x:last[0],y:-5}).x,project({x:last[0],y:-5}).y);ctx.lineTo(project({x:first[0],y:-5}).x,project({x:first[0],y:-5}).y);ctx.closePath();ctx.fillStyle='#d5c9a4';ctx.fill();ctx.beginPath();TERRAIN.forEach(([x,y],i)=>{const p=project({x,y});if(i===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y)});ctx.strokeStyle='#28784d';ctx.lineWidth=5;ctx.stroke();ctx.save();ctx.setLineDash([6,5]);ctx.strokeStyle='#1682ee';ctx.lineWidth=1.5;ctx.stroke();ctx.restore();ctx.restore();
+ const blue='#1478d4',green='#15904d',orange='#d77b0b';
+ // Actual RoadBike vertices/wheels from source. Frame is a single proxy for the constrained Box2D frame body.
+ drawCircle(BIKE.back,BIKE.radius,bike,blue);drawCircle(BIKE.front,BIKE.radius,bike,blue);drawCircle(BIKE.gear,.124,bike,blue);
+ drawPolygon(BIKE.frame,bike,blue);drawPolygon(BIKE.seat,bike,blue);drawPolygon(BIKE.fork,bike,blue);
+ for(let i=0;i<BIKE.childSeat.length;i+=4)drawPolygon(BIKE.childSeat.slice(i,i+4),bike,orange);
+ // Rider boxes/circles use the browser-world recorded Char3 and kid body geometry; each remains visible as a hitbox.
+ if(dad.ejected)drawRider(DAD,dad,green);else drawRider(DAD,bike,green);
+ if(kid.ejected)drawRider(KID,kid,orange);else drawRider(KID,bike,orange);
+ // Wheel axles, handle, pedal anchors, and finish marker.
+ ctx.fillStyle=blue;ctx.font='12px monospace';for(const [label,pos] of [['rear axle',BIKE.back],['front axle',BIKE.front],['pedal',BIKE.gear],['handle',BIKE.handleAnchor]]){const p=project(bikePoint(pos));ctx.fillText(label,p.x+5,p.y-7)}
+ const flag=project({x:17.8,y:1.4});ctx.strokeStyle='#d33';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(flag.x,flag.y);ctx.lineTo(flag.x,project({x:17.8,y:0}).y);ctx.stroke();ctx.fillStyle='#d33';ctx.fillText('FINISH',flag.x+5,flag.y-5);
+ if(finished){ctx.fillStyle='rgba(0,0,0,.48)';ctx.fillRect(0,0,W,H);ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font='bold 34px system-ui';ctx.fillText(won?'Test level complete':'Wipeout',W/2,H/2);ctx.font='16px system-ui';ctx.fillText('Press R to restart',W/2,H/2+32);ctx.textAlign='left'}
+}
+function frame(now){const dt=Math.min(.025,Math.max(0,(now-(frame.last||now))/1000));frame.last=now;let remain=dt;while(remain>0){const h=Math.min(remain,1/120);step(h);remain-=h}draw();requestAnimationFrame(frame)}
+resize();reset();requestAnimationFrame(frame);
+</script>
+</body>
+</html>
