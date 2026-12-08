@@ -25,11 +25,10 @@
     <p><b>Failed URL / details:</b></p><pre id="error-details"></pre>
   </section>
   <script>
+    // Keep this top-level: the game's external classic scripts resolve this as a global lexical binding.
+    const pathToMyURL = "https://cdn.jsdelivr.net/gh/alvarwil000/happy-wheels-HTML@main/get_level.hw";
     (() => {
-      // Game scripts, game assets, and level data all come from this repository's main branch.
       const REPO_BASE = "https://cdn.jsdelivr.net/gh/alvarwil000/happy-wheels-HTML@main/";
-      // The game bundle reads this global lexical constant, as in the repository's original index.html.
-      const pathToMyURL = REPO_BASE + "get_level.hw";
       const loading = document.getElementById("loading-indicator");
       const errorPanel = document.getElementById("load-error");
       let activeUrl = "(startup)";
@@ -79,6 +78,8 @@
         return new Promise((resolve, reject) => {
           const script = document.createElement("script");
           script.src = url;
+          // jsDelivr serves CORS headers; this reveals cross-origin runtime errors instead of only "Script error.".
+          script.crossOrigin = "anonymous";
           script.onload = () => resolve();
           script.onerror = () => reject(new Error("Could not load " + url));
           document.head.appendChild(script);
@@ -90,7 +91,6 @@
           await loadScript("js/dependencies.cee8cde6a4f5c6c550b4697c48ca45de.js");
           await loadScript("js/index.aef1185ca2166a2790af1034e27f4c80.js");
           activeUrl = "runtime asset loading (base: " + REPO_BASE + ")";
-          // Keep the indicator until the game has actually initialized its canvas.
           const startedAt = Date.now();
           const waitForCanvas = () => {
             if (errorPanel.style.display === "block") return;
