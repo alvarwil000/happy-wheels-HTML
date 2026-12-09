@@ -6,26 +6,30 @@
   <title>Happy Wheels — GitHub archive loader</title>
   <style>
     html,body,#og-game-holder{width:100%;height:100%;margin:0;overflow:hidden;background:#000}
-    #progressBox{position:fixed;z-index:10;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,86vw);color:white;font:16px Arial,sans-serif;text-align:center}
+    #progressBox{position:fixed;z-index:10;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,88vw);color:white;font:16px Arial,sans-serif;text-align:center}
     #status{margin:0 0 12px} #progress{width:100%;height:14px;accent-color:#58a6ff}
-    #progressText{display:block;margin-top:8px;font-size:13px;color:#ccc;overflow-wrap:anywhere}
+    #progressText{display:block;margin:10px 0;color:#ccc;font-size:13px;overflow-wrap:anywhere}
+    #zipInput{display:block;width:100%;box-sizing:border-box;margin:12px 0;color:#ddd}
     #error{display:none;position:fixed;z-index:20;inset:0;overflow:auto;box-sizing:border-box;padding:24px;background:#111;color:#fff;font:15px/1.5 Arial,sans-serif}
     #error h1{color:#ff7777} #error pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#ffe08a}
   </style>
 </head>
 <body oncontextmenu="return false">
   <div id="og-game-holder"></div>
-  <div id="progressBox"><p id="status">Connecting to GitHub…</p><progress id="progress"></progress><span id="progressText">Waiting for the archive response</span></div>
+  <div id="progressBox">
+    <p id="status">Choose the repository ZIP to load</p>
+    <input id="zipInput" type="file" accept=".zip,application/zip">
+    <progress id="progress"></progress>
+    <span id="progressText">Download the ZIP from GitHub (Code → Download ZIP), then select it here.</span>
+  </div>
   <section id="error"><h1>Could not start the game</h1><p id="message"></p><pre id="details"></pre></section>
   <script>
-    // Downloads the repository ZIP from GitHub, unpacks its files in memory, and maps
-    // the game's normal asset/level requests to those extracted files.
-    const ARCHIVE_URL = "https://codeload.github.com/alvarwil000/happy-wheels-HTML/zip/refs/heads/main";
     const files = new Map();
     const objectUrls = new Map();
     const status = document.getElementById("status");
     const progress = document.getElementById("progress");
     const progressText = document.getElementById("progressText");
+    const zipInput = document.getElementById("zipInput");
 
     function setProgress(label, value, max, detail) {
       status.textContent = label;
@@ -52,33 +56,6 @@
       return ({js:"text/javascript",json:"application/json",xml:"application/xml",png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",gif:"image/gif",ogg:"audio/ogg",mp3:"audio/mpeg",wav:"audio/wav",ttf:"font/ttf",otf:"font/otf",css:"text/css",txt:"text/plain",ico:"image/x-icon"})[ext] || "application/octet-stream";
     }
 
-    async function downloadArchive(url) {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error("GitHub archive request returned HTTP " + response.status);
-      if (!response.body || !response.body.getReader) {
-        setProgress("Downloading repository ZIP…", 0, 0, "The browser does not expose download progress for this response");
-        return await response.arrayBuffer();
-      }
-      const total = Number(response.headers.get("Content-Length")) || 0;
-      const reader = response.body.getReader();
-      const chunks = [];
-      let received = 0;
-      while (true) {
-        const {done, value} = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        received += value.byteLength;
-        const mb = (received / 1048576).toFixed(1);
-        const totalText = total ? " of " + (total / 1048576).toFixed(1) + " MB" : " MB received (total size unavailable)";
-        setProgress("Downloading repository ZIP…", received, total, mb + totalText);
-      }
-      if (!received) throw new Error("GitHub returned an empty archive.");
-      const merged = new Uint8Array(received);
-      let offset = 0;
-      for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.byteLength; }
-      return merged.buffer;
-    }
-
     async function inflateRaw(bytes) {
       if (!("DecompressionStream" in window)) throw new Error("This browser does not support ZIP decompression (DecompressionStream).");
       const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
@@ -93,7 +70,7 @@
       for (let p = bytes.length - 22; p >= min; p--) {
         if (view.getUint32(p, true) === 0x06054b50) { eocd = p; break; }
       }
-      if (eocd < 0) throw new Error("GitHub response was not a valid ZIP archive.");
+      if (eocd < 0) throw new Error("Selected file is not a valid ZIP archive.");
       const entryCount = view.getUint16(eocd + 10, true);
       let p = view.getUint32(eocd + 16, true);
       const decoder = new TextDecoder("utf-8");
@@ -121,9 +98,9 @@
         else if (method === 8) content = await inflateRaw(packed);
         else throw new Error("Unsupported ZIP compression method " + method + " for " + name);
         files.set(name, new Blob([content], {type:mimeFor(name)}));
-        if (i % 20 === 0 || i === entryCount - 1) setProgress("Unpacking repository files…", i + 1, entryCount, (i + 1) + " of " + entryCount + " entries");
+        if (i % 20 === 0 || i === entryCount - 1) setProgress("Unpacking ZIP…", i + 1, entryCount, (i + 1) + " of " + entryCount + " entries");
       }
-      if (!files.has("js/index.aef1185ca2166a2790af1034e27f4c80.js")) throw new Error("The downloaded archive does not contain the expected game bundle.");
+      if (!files.has("js/index.aef1185ca2166a2790af1034e27f4c80.js")) throw new Error("ZIP does not contain the expected Happy Wheels game bundle. Select the repository ZIP, not the source-code page.");
     }
 
     function archivePath(value) {
@@ -173,7 +150,7 @@
 
     function loadScript(path) {
       const blob = files.get(path);
-      if (!blob) throw new Error("Missing required game script in GitHub archive: " + path);
+      if (!blob) throw new Error("Missing required game script in ZIP: " + path);
       return new Promise((resolve, reject) => {
         const script = document.createElement("script");
         script.src = URL.createObjectURL(blob);
@@ -183,13 +160,15 @@
       });
     }
 
-    (async () => {
+    zipInput.addEventListener("change", async () => {
+      const zip = zipInput.files && zipInput.files[0];
+      if (!zip) return;
+      zipInput.disabled = true;
       try {
-        setProgress("Connecting to GitHub…", 0, 0, "Requesting repository ZIP");
-        const archive = await downloadArchive(ARCHIVE_URL);
-        setProgress("Archive downloaded.", 1, 1, "Starting extraction");
-        await unpackZip(archive);
-        installLocalAssetMapping();
+        setProgress("Reading selected ZIP…", 0, zip.size, (zip.size / 1048576).toFixed(1) + " MB");
+        const buffer = await zip.arrayBuffer();
+        setProgress("ZIP loaded.", 1, 1, "Starting extraction");
+        await unpackZip(buffer);
 
         window.HW_SETTINGS = {
           fps:30, resolution:1, resolutionFullscreen:2,
@@ -198,21 +177,23 @@
           titleLabelRotation:0, titleLabelSize:20, titleLabelColor:0xfdfd65,
           resolutionZoomIncreaseRatio:0.5, tesselation:"tess2"
         };
-        setProgress("Loading game scripts…", 0, 0, "Scripts are being read from the extracted archive");
+        installLocalAssetMapping();
+        zipInput.style.display = "none";
+        setProgress("Loading game scripts…", 0, 0, "Scripts are being read from the selected ZIP");
         await loadScript("js/dependencies.cee8cde6a4f5c6c550b4697c48ca45de.js");
         await loadScript("js/index.aef1185ca2166a2790af1034e27f4c80.js");
         setProgress("Starting game…", 0, 0, "Waiting for game canvas");
         const startedAt = Date.now();
         const check = () => {
           if (document.querySelector("#og-game-holder canvas, canvas")) document.getElementById("progressBox").remove();
-          else if (Date.now() - startedAt > 20000) fail("The scripts ran, but no game canvas appeared.", "The archive was fetched and unpacked. Check the first Console error; game startup may expect a server endpoint or a different level format.");
+          else if (Date.now() - startedAt > 20000) fail("The scripts ran, but no game canvas appeared.", "The ZIP was read and unpacked. Check the first Console error; game startup may expect a server endpoint or a different level format.");
           else setTimeout(check, 250);
         };
         check();
       } catch (error) {
-        fail("The GitHub archive loader failed.", error && error.stack ? error.stack : String(error));
+        fail("The selected ZIP could not load the game.", error && error.stack ? error.stack : String(error));
       }
-    })();
+    });
   </script>
 </body>
 </html>
