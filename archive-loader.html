@@ -3,13 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Happy Wheels — GitHub archive loader</title>
+  <title>Happy Wheels — ZIP loader</title>
   <style>
     html,body,#og-game-holder{width:100%;height:100%;margin:0;overflow:hidden;background:#000}
     #progressBox{position:fixed;z-index:10;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,88vw);color:white;font:16px Arial,sans-serif;text-align:center}
     #status{margin:0 0 12px} #progress{width:100%;height:14px;accent-color:#58a6ff}
     #progressText{display:block;margin:10px 0;color:#ccc;font-size:13px;overflow-wrap:anywhere}
     #zipInput{display:block;width:100%;box-sizing:border-box;margin:12px 0;color:#ddd}
+    #startButton{padding:10px 24px;border:0;border-radius:5px;background:#238636;color:white;font-size:16px;font-weight:bold;cursor:pointer}
+    #startButton:disabled{opacity:.5;cursor:default}
     #error{display:none;position:fixed;z-index:20;inset:0;overflow:auto;box-sizing:border-box;padding:24px;background:#111;color:#fff;font:15px/1.5 Arial,sans-serif}
     #error h1{color:#ff7777} #error pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#ffe08a}
   </style>
@@ -17,19 +19,34 @@
 <body oncontextmenu="return false">
   <div id="og-game-holder"></div>
   <div id="progressBox">
-    <p id="status">Choose the repository ZIP to load</p>
+    <p id="status">Choose the repository ZIP</p>
     <input id="zipInput" type="file" accept=".zip,application/zip">
+    <button id="startButton" type="button" disabled>Load game</button>
     <progress id="progress"></progress>
-    <span id="progressText">Download the ZIP from GitHub (Code → Download ZIP), then select it here.</span>
+    <span id="progressText">Download the repository ZIP from GitHub, choose it above, then press Load game.</span>
   </div>
   <section id="error"><h1>Could not start the game</h1><p id="message"></p><pre id="details"></pre></section>
   <script>
+    // The game bundle reads this top-level lexical binding. Requests using this placeholder
+    // URL are redirected to the selected archive's local get_level.hw file below.
+    const pathToMyURL = "https://happy-wheels-local.invalid/get_level.hw";
+    const LOCAL_GAME_BASE = "https://happy-wheels-local.invalid/";
     const files = new Map();
     const objectUrls = new Map();
     const status = document.getElementById("status");
     const progress = document.getElementById("progress");
     const progressText = document.getElementById("progressText");
     const zipInput = document.getElementById("zipInput");
+    const startButton = document.getElementById("startButton");
+
+    zipInput.addEventListener("change", () => {
+      const zip = zipInput.files && zipInput.files[0];
+      startButton.disabled = !zip;
+      if (zip) {
+        status.textContent = "ZIP selected — ready to load";
+        progressText.textContent = zip.name + " (" + (zip.size / 1048576).toFixed(1) + " MB)";
+      }
+    });
 
     function setProgress(label, value, max, detail) {
       status.textContent = label;
@@ -100,7 +117,7 @@
         files.set(name, new Blob([content], {type:mimeFor(name)}));
         if (i % 20 === 0 || i === entryCount - 1) setProgress("Unpacking ZIP…", i + 1, entryCount, (i + 1) + " of " + entryCount + " entries");
       }
-      if (!files.has("js/index.aef1185ca2166a2790af1034e27f4c80.js")) throw new Error("ZIP does not contain the expected Happy Wheels game bundle. Select the repository ZIP, not the source-code page.");
+      if (!files.has("js/index.aef1185ca2166a2790af1034e27f4c80.js")) throw new Error("ZIP does not contain the expected game bundle. Select the repository ZIP, not the source-code page.");
     }
 
     function archivePath(value) {
@@ -160,25 +177,26 @@
       });
     }
 
-    zipInput.addEventListener("change", async () => {
+    startButton.addEventListener("click", async () => {
       const zip = zipInput.files && zipInput.files[0];
       if (!zip) return;
+      startButton.disabled = true;
       zipInput.disabled = true;
       try {
         setProgress("Reading selected ZIP…", 0, zip.size, (zip.size / 1048576).toFixed(1) + " MB");
         const buffer = await zip.arrayBuffer();
         setProgress("ZIP loaded.", 1, 1, "Starting extraction");
         await unpackZip(buffer);
-
         window.HW_SETTINGS = {
           fps:30, resolution:1, resolutionFullscreen:2,
-          siteURL:"https://totaljerkface.com/", pathPrefix:"https://happy-wheels-local.invalid/",
+          siteURL:LOCAL_GAME_BASE, pathPrefix:LOCAL_GAME_BASE,
           titleLabel:"HTML5 Edition", titleLabelX:645, titleLabelY:250,
           titleLabelRotation:0, titleLabelSize:20, titleLabelColor:0xfdfd65,
           resolutionZoomIncreaseRatio:0.5, tesselation:"tess2"
         };
         installLocalAssetMapping();
         zipInput.style.display = "none";
+        startButton.style.display = "none";
         setProgress("Loading game scripts…", 0, 0, "Scripts are being read from the selected ZIP");
         await loadScript("js/dependencies.cee8cde6a4f5c6c550b4697c48ca45de.js");
         await loadScript("js/index.aef1185ca2166a2790af1034e27f4c80.js");
