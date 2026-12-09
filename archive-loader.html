@@ -6,14 +6,16 @@
   <title>Happy Wheels — GitHub archive loader</title>
   <style>
     html,body,#og-game-holder{width:100%;height:100%;margin:0;overflow:hidden;background:#000}
-    #status{position:fixed;z-index:10;left:50%;top:50%;transform:translate(-50%,-50%);color:white;font:16px Arial,sans-serif;text-align:center;max-width:90vw}
+    #progressBox{position:fixed;z-index:10;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,86vw);color:white;font:16px Arial,sans-serif;text-align:center}
+    #status{margin:0 0 12px} #progress{width:100%;height:14px;accent-color:#58a6ff}
+    #progressText{display:block;margin-top:8px;font-size:13px;color:#ccc;overflow-wrap:anywhere}
     #error{display:none;position:fixed;z-index:20;inset:0;overflow:auto;box-sizing:border-box;padding:24px;background:#111;color:#fff;font:15px/1.5 Arial,sans-serif}
     #error h1{color:#ff7777} #error pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#ffe08a}
   </style>
 </head>
 <body oncontextmenu="return false">
   <div id="og-game-holder"></div>
-  <p id="status">Downloading game files from GitHub…</p>
+  <div id="progressBox"><p id="status">Connecting to GitHub…</p><progress id="progress"></progress><span id="progressText">Waiting for the archive response</span></div>
   <section id="error"><h1>Could not start the game</h1><p id="message"></p><pre id="details"></pre></section>
   <script>
     // Downloads the repository ZIP from GitHub, unpacks its files in memory, and maps
@@ -22,9 +24,23 @@
     const files = new Map();
     const objectUrls = new Map();
     const status = document.getElementById("status");
+    const progress = document.getElementById("progress");
+    const progressText = document.getElementById("progressText");
+
+    function setProgress(label, value, max, detail) {
+      status.textContent = label;
+      if (Number.isFinite(max) && max > 0) {
+        progress.max = max;
+        progress.value = value;
+        progressText.textContent = detail + " — " + Math.floor(value / max * 100) + "%";
+      } else {
+        progress.removeAttribute("value");
+        progressText.textContent = detail;
+      }
+    }
 
     function fail(message, details) {
-      status.style.display = "none";
+      document.getElementById("progressBox").style.display = "none";
       document.getElementById("message").textContent = message;
       document.getElementById("details").textContent = details || "";
       document.getElementById("error").style.display = "block";
@@ -34,6 +50,33 @@
     function mimeFor(path) {
       const ext = path.split(".").pop().toLowerCase();
       return ({js:"text/javascript",json:"application/json",xml:"application/xml",png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",gif:"image/gif",ogg:"audio/ogg",mp3:"audio/mpeg",wav:"audio/wav",ttf:"font/ttf",otf:"font/otf",css:"text/css",txt:"text/plain",ico:"image/x-icon"})[ext] || "application/octet-stream";
+    }
+
+    async function downloadArchive(url) {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error("GitHub archive request returned HTTP " + response.status);
+      if (!response.body || !response.body.getReader) {
+        setProgress("Downloading repository ZIP…", 0, 0, "The browser does not expose download progress for this response");
+        return await response.arrayBuffer();
+      }
+      const total = Number(response.headers.get("Content-Length")) || 0;
+      const reader = response.body.getReader();
+      const chunks = [];
+      let received = 0;
+      while (true) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.byteLength;
+        const mb = (received / 1048576).toFixed(1);
+        const totalText = total ? " of " + (total / 1048576).toFixed(1) + " MB" : " MB received (total size unavailable)";
+        setProgress("Downloading repository ZIP…", received, total, mb + totalText);
+      }
+      if (!received) throw new Error("GitHub returned an empty archive.");
+      const merged = new Uint8Array(received);
+      let offset = 0;
+      for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.byteLength; }
+      return merged.buffer;
     }
 
     async function inflateRaw(bytes) {
@@ -66,7 +109,6 @@
         let name = decoder.decode(bytes.subarray(p + 46, p + 46 + nameLength)).replace(/\\/g, "/");
         p += 46 + nameLength + extraLength + commentLength;
         if (name.endsWith("/")) continue;
-        // ZIPs from GitHub put all files under one repository-name directory.
         name = name.substring(name.indexOf("/") + 1);
         if (!name || name.startsWith("../") || name.includes("/../")) continue;
         if (view.getUint32(localOffset, true) !== 0x04034b50) throw new Error("Invalid ZIP file entry: " + name);
@@ -79,6 +121,7 @@
         else if (method === 8) content = await inflateRaw(packed);
         else throw new Error("Unsupported ZIP compression method " + method + " for " + name);
         files.set(name, new Blob([content], {type:mimeFor(name)}));
+        if (i % 20 === 0 || i === entryCount - 1) setProgress("Unpacking repository files…", i + 1, entryCount, (i + 1) + " of " + entryCount + " entries");
       }
       if (!files.has("js/index.aef1185ca2166a2790af1034e27f4c80.js")) throw new Error("The downloaded archive does not contain the expected game bundle.");
     }
@@ -112,23 +155,18 @@
         }
         return nativeFetch(input, init);
       };
-
       const nativeOpen = XMLHttpRequest.prototype.open;
-      XMLHttpRequest.prototype.open = function(method, url, ...rest) {
-        return nativeOpen.call(this, method, mappedUrl(String(url)), ...rest);
-      };
-
+      XMLHttpRequest.prototype.open = function(method, url, ...rest) { return nativeOpen.call(this, method, mappedUrl(String(url)), ...rest); };
       const nativeSetAttribute = Element.prototype.setAttribute;
       Element.prototype.setAttribute = function(name, value) {
         if ((name === "src" || name === "href") && typeof value === "string") value = mappedUrl(value);
         return nativeSetAttribute.call(this, name, value);
       };
-
       for (const ctor of [HTMLImageElement, HTMLMediaElement, HTMLScriptElement, HTMLSourceElement]) {
         if (!ctor) continue;
         const descriptor = Object.getOwnPropertyDescriptor(ctor.prototype, "src");
         if (descriptor && descriptor.get && descriptor.set && descriptor.configurable) {
-          Object.defineProperty(ctor.prototype, "src", { configurable:true, enumerable:descriptor.enumerable, get:descriptor.get, set(value) { descriptor.set.call(this, typeof value === "string" ? mappedUrl(value) : value); } });
+          Object.defineProperty(ctor.prototype, "src", {configurable:true, enumerable:descriptor.enumerable, get:descriptor.get, set(value) { descriptor.set.call(this, typeof value === "string" ? mappedUrl(value) : value); }});
         }
       }
     }
@@ -147,15 +185,12 @@
 
     (async () => {
       try {
-        status.textContent = "Downloading the GitHub repository ZIP…";
-        const response = await fetch(ARCHIVE_URL);
-        if (!response.ok) throw new Error("GitHub archive request returned HTTP " + response.status);
-        const archive = await response.arrayBuffer();
-        status.textContent = "Unpacking game files…";
+        setProgress("Connecting to GitHub…", 0, 0, "Requesting repository ZIP");
+        const archive = await downloadArchive(ARCHIVE_URL);
+        setProgress("Archive downloaded.", 1, 1, "Starting extraction");
         await unpackZip(archive);
         installLocalAssetMapping();
 
-        // The game bundle expects this global lexical binding, as provided by the original page.
         window.HW_SETTINGS = {
           fps:30, resolution:1, resolutionFullscreen:2,
           siteURL:"https://totaljerkface.com/", pathPrefix:"https://happy-wheels-local.invalid/",
@@ -163,13 +198,13 @@
           titleLabelRotation:0, titleLabelSize:20, titleLabelColor:0xfdfd65,
           resolutionZoomIncreaseRatio:0.5, tesselation:"tess2"
         };
-        status.textContent = "Loading game scripts from the extracted archive…";
+        setProgress("Loading game scripts…", 0, 0, "Scripts are being read from the extracted archive");
         await loadScript("js/dependencies.cee8cde6a4f5c6c550b4697c48ca45de.js");
         await loadScript("js/index.aef1185ca2166a2790af1034e27f4c80.js");
-        status.textContent = "Starting game…";
+        setProgress("Starting game…", 0, 0, "Waiting for game canvas");
         const startedAt = Date.now();
         const check = () => {
-          if (document.querySelector("#og-game-holder canvas, canvas")) status.remove();
+          if (document.querySelector("#og-game-holder canvas, canvas")) document.getElementById("progressBox").remove();
           else if (Date.now() - startedAt > 20000) fail("The scripts ran, but no game canvas appeared.", "The archive was fetched and unpacked. Check the first Console error; game startup may expect a server endpoint or a different level format.");
           else setTimeout(check, 250);
         };
